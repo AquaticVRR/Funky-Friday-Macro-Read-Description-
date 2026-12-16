@@ -21,3 +21,5 @@ Delay: How often it is allowed to click.
 Only do 10 ms when above 100 fps may only be 120 fps. if 60 to 100 or 120 do 40 ms for max stability and consistency
 
 Note: if the devs decide to start monitoring for hacks/cheats I am not responsible for anything. (Currently they do not care)
+
+This macro was not greatly coded. it works, that is all that I know.
