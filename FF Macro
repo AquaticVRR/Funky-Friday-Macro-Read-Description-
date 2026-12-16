@@ -1,0 +1,696 @@
+#NoEnv
+#SingleInstance Force
+SetBatchLines, -1
+SetKeyDelay, -1, -1
+CoordMode, Pixel, Screen
+CoordMode, Mouse, Screen
+
+Process, Priority,, Realtime
+DllCall("winmm\timeBeginPeriod", UInt, 1)
+
+; ==============================================================================
+; GLOBAL VARIABLES & DEFAULTS
+; ==============================================================================
+global AutoActive := false
+global IniFile := A_ScriptDir . "\FNF_Config_v2.ini"
+global IsCompact := false
+global TrailMode := 1
+
+; Target Coordinates (Single Pixel Per Lane)
+global X_Left := 0, Y_Left := 0
+global X_Down := 0, Y_Down := 0
+global X_Up   := 0, Y_Up   := 0
+global X_Right:= 0, Y_Right:= 0
+
+; Note Target Colors
+global Hex_Left := "", TargetBGR_Left := -1
+global Hex_Down := "", TargetBGR_Down := -1
+global Hex_Up   := "", TargetBGR_Up   := -1
+global Hex_Right:= "", TargetBGR_Right:= -1
+
+; Sustain Trail Colors (Per-Lane & Global)
+global Hex_Trail_Global := "", TargetBGR_Trail_Global := -1
+global Hex_Trail_Left   := "", TargetBGR_Trail_Left   := -1
+global Hex_Trail_Down   := "", TargetBGR_Trail_Down   := -1
+global Hex_Trail_Up     := "", TargetBGR_Trail_Up     := -1
+global Hex_Trail_Right  := "", TargetBGR_Trail_Right  := -1
+
+; Key Mapping
+global Key_Left := "a"
+global Key_Down := "s"
+global Key_Up   := "k"
+global Key_Right:= "l"
+global BoundHotkey := ""
+
+; State Trackers
+global State_Left := false
+global State_Down := false
+global State_Up   := false
+global State_Right:= false
+
+; Fixed Re-check Delay (20 ms Default)
+global NoteDelay := 20
+global LastNote_Left := 0
+global LastNote_Down := 0
+global LastNote_Up := 0
+global LastNote_Right := 0
+
+; HWND Tracking for Overlay GUIs
+global Hwnd_DotL, Hwnd_DotD, Hwnd_DotU, Hwnd_DotR
+global DotStateL := false, DotStateD := false, DotStateU := false, DotStateR := false
+
+global ControlsToToggle := "GrpArrows"
+    . ",LblL,HK_KeyLeft,BtnPosL,TxtLeft,BtnColL,SwatchCircleL,BtnTrailL,SwatchTrailL"
+    . ",LblD,HK_KeyDown,BtnPosD,TxtDown,BtnColD,SwatchCircleD,BtnTrailD,SwatchTrailD"
+    . ",LblU,HK_KeyUp,BtnPosU,TxtUp,BtnColU,SwatchCircleU,BtnTrailU,SwatchTrailU"
+    . ",LblR,HK_KeyRight,BtnPosR,TxtRight,BtnColR,SwatchCircleR,BtnTrailR,SwatchTrailR"
+    . ",GrpTrail,RadTrailIndiv,RadTrailGlobal,BtnColTrailGlobal,SwatchTrailGlobal"
+    . ",GrpPerf,LblHK,HK_Toggle,LblNormDelay,Edit_NoteDelay,BtnSave"
+
+; ==============================================================================
+; LOAD SAVED CONFIGURATION (V2)
+; ==============================================================================
+IniRead, X_Left, %IniFile%, Positions, X_Left, 0
+IniRead, Y_Left, %IniFile%, Positions, Y_Left, 0
+IniRead, X_Down, %IniFile%, Positions, X_Down, 0
+IniRead, Y_Down, %IniFile%, Positions, Y_Down, 0
+IniRead, X_Up, %IniFile%, Positions, X_Up, 0
+IniRead, Y_Up, %IniFile%, Positions, Y_Up, 0
+IniRead, X_Right, %IniFile%, Positions, X_Right, 0
+IniRead, Y_Right, %IniFile%, Positions, Y_Right, 0
+
+IniRead, Hex_Left, %IniFile%, Colors, TargetC_Left, %A_Space%
+IniRead, Hex_Down, %IniFile%, Colors, TargetC_Down, %A_Space%
+IniRead, Hex_Up, %IniFile%, Colors, TargetC_Up, %A_Space%
+IniRead, Hex_Right, %IniFile%, Colors, TargetC_Right, %A_Space%
+
+IniRead, Hex_Trail_Global, %IniFile%, Colors, TargetC_Trail, %A_Space%
+IniRead, Hex_Trail_Left, %IniFile%, Colors, TargetC_Trail_Left, %A_Space%
+IniRead, Hex_Trail_Down, %IniFile%, Colors, TargetC_Trail_Down, %A_Space%
+IniRead, Hex_Trail_Up, %IniFile%, Colors, TargetC_Trail_Up, %A_Space%
+IniRead, Hex_Trail_Right, %IniFile%, Colors, TargetC_Trail_Right, %A_Space%
+
+if (Hex_Trail_Left = "" && Hex_Trail_Global != "")
+    Hex_Trail_Left := Hex_Trail_Global
+if (Hex_Trail_Down = "" && Hex_Trail_Global != "")
+    Hex_Trail_Down := Hex_Trail_Global
+if (Hex_Trail_Up = "" && Hex_Trail_Global != "")
+    Hex_Trail_Up := Hex_Trail_Global
+if (Hex_Trail_Right = "" && Hex_Trail_Global != "")
+    Hex_Trail_Right := Hex_Trail_Global
+
+TargetBGR_Left  := ConvertHexToBGR(Hex_Left)
+TargetBGR_Down  := ConvertHexToBGR(Hex_Down)
+TargetBGR_Up    := ConvertHexToBGR(Hex_Up)
+TargetBGR_Right := ConvertHexToBGR(Hex_Right)
+
+TargetBGR_Trail_Global := ConvertHexToBGR(Hex_Trail_Global)
+TargetBGR_Trail_Left   := ConvertHexToBGR(Hex_Trail_Left)
+TargetBGR_Trail_Down   := ConvertHexToBGR(Hex_Trail_Down)
+TargetBGR_Trail_Up     := ConvertHexToBGR(Hex_Trail_Up)
+TargetBGR_Trail_Right  := ConvertHexToBGR(Hex_Trail_Right)
+
+IniRead, Key_Left, %IniFile%, Binds, Key_Left, a
+IniRead, Key_Down, %IniFile%, Binds, Key_Down, s
+IniRead, Key_Up, %IniFile%, Binds, Key_Up, k
+IniRead, Key_Right, %IniFile%, Binds, Key_Right, l
+IniRead, SavedHK, %IniFile%, Settings, ToggleHotkey, Q
+IniRead, NoteDelay, %IniFile%, Settings, NoteDelay, 20
+IniRead, TrailMode, %IniFile%, Settings, TrailMode, 1
+
+; ==============================================================================
+; OVERLAYS SETUP
+; ==============================================================================
+CreateOverlay("DotL", "Red", Hwnd_DotL)
+CreateOverlay("DotD", "Red", Hwnd_DotD)
+CreateOverlay("DotU", "Red", Hwnd_DotU)
+CreateOverlay("DotR", "Red", Hwnd_DotR)
+
+CreateOverlay(GuiName, ColorName, ByRef HwndVar) {
+    Gui, %GuiName%: Destroy
+    Gui, %GuiName%: +AlwaysOnTop -Caption +ToolWindow +HwndHwndVar
+    Gui, %GuiName%: Color, %ColorName%
+    Gui, %GuiName%: Show, x-100 y-100 w10 h10 NoActivate
+    Gui, %GuiName%: Hide
+}
+
+OnMessage(0x0201, "WM_LBUTTONDOWN")
+OnMessage(0x0202, "WM_LBUTTONUP")
+
+; ==============================================================================
+; GUI SETUP
+; ==============================================================================
+Gui, Main: +AlwaysOnTop
+Gui, Main: Add, GroupBox, x10 y15 w540 h200 vGrpArrows, Arrow Setup & Keybinds
+
+; LEFT
+Gui, Main: Add, Text, x20 y45 w35 vLblL, Left:
+Gui, Main: Add, Hotkey, x55 y42 w45 vHK_KeyLeft, %Key_Left%
+Gui, Main: Add, Button, x105 y40 w90 h25 gTogglePosL vBtnPosL, Show Pos Box
+Gui, Main: Add, Text, x200 y45 w100 vTxtLeft, Pos: (0,0)
+Gui, Main: Add, Button, x305 y40 w75 h25 gSetColorLeft vBtnColL, Pick Circle
+Gui, Main: Add, Progress, x385 y42 w28 h21 +Border -Theme +Smooth vSwatchCircleL, 0
+Gui, Main: Add, Button, x423 y40 w75 h25 gSetTrailLeft vBtnTrailL, Pick Trail
+Gui, Main: Add, Progress, x503 y42 w28 h21 +Border -Theme +Smooth vSwatchTrailL, 0
+
+; DOWN
+Gui, Main: Add, Text, x20 y90 w35 vLblD, Down:
+Gui, Main: Add, Hotkey, x55 y87 w45 vHK_KeyDown, %Key_Down%
+Gui, Main: Add, Button, x105 y85 w90 h25 gTogglePosD vBtnPosD, Show Pos Box
+Gui, Main: Add, Text, x200 y90 w100 vTxtDown, Pos: (0,0)
+Gui, Main: Add, Button, x305 y85 w75 h25 gSetColorDown vBtnColD, Pick Circle
+Gui, Main: Add, Progress, x385 y87 w28 h21 +Border -Theme +Smooth vSwatchCircleD, 0
+Gui, Main: Add, Button, x423 y85 w75 h25 gSetTrailDown vBtnTrailD, Pick Trail
+Gui, Main: Add, Progress, x503 y87 w28 h21 +Border -Theme +Smooth vSwatchTrailD, 0
+
+; UP
+Gui, Main: Add, Text, x20 y135 w35 vLblU, Up:
+Gui, Main: Add, Hotkey, x55 y132 w45 vHK_KeyUp, %Key_Up%
+Gui, Main: Add, Button, x105 y130 w90 h25 gTogglePosU vBtnPosU, Show Pos Box
+Gui, Main: Add, Text, x200 y135 w100 vTxtUp, Pos: (0,0)
+Gui, Main: Add, Button, x305 y130 w75 h25 gSetColorUp vBtnColU, Pick Circle
+Gui, Main: Add, Progress, x385 y132 w28 h21 +Border -Theme +Smooth vSwatchCircleU, 0
+Gui, Main: Add, Button, x423 y130 w75 h25 gSetTrailUp vBtnTrailU, Pick Trail
+Gui, Main: Add, Progress, x503 y132 w28 h21 +Border -Theme +Smooth vSwatchTrailU, 0
+
+; RIGHT
+Gui, Main: Add, Text, x20 y180 w35 vLblR, Right:
+Gui, Main: Add, Hotkey, x55 y177 w45 vHK_KeyRight, %Key_Right%
+Gui, Main: Add, Button, x105 y175 w90 h25 gTogglePosR vBtnPosR, Show Pos Box
+Gui, Main: Add, Text, x200 y180 w100 vTxtRight, Pos: (0,0)
+Gui, Main: Add, Button, x305 y175 w75 h25 gSetColorRight vBtnColR, Pick Circle
+Gui, Main: Add, Progress, x385 y177 w28 h21 +Border -Theme +Smooth vSwatchCircleR, 0
+Gui, Main: Add, Button, x423 y175 w75 h25 gSetTrailRight vBtnTrailR, Pick Trail
+Gui, Main: Add, Progress, x503 y177 w28 h21 +Border -Theme +Smooth vSwatchTrailR, 0
+
+; SUSTAIN TRAIL MODE SETUP
+Gui, Main: Add, GroupBox, x10 y225 w540 h60 vGrpTrail, Sustain Hold (Trail) Settings
+Gui, Main: Add, Radio, x20 y250 w125 vRadTrailIndiv gUpdateTrailMode Checked, Individual Trails
+Gui, Main: Add, Radio, x150 y250 w105 vRadTrailGlobal gUpdateTrailMode, Global Trail
+Gui, Main: Add, Button, x265 y246 w145 h25 gSetColorTrailGlobal vBtnColTrailGlobal, Pick Global Trail Color
+Gui, Main: Add, Progress, x420 y248 w35 h21 +Border -Theme +Smooth vSwatchTrailGlobal, 0
+
+; PERFORMANCE CONTROLS
+Gui, Main: Add, GroupBox, x10 y290 w540 h60 vGrpPerf, Keybind & Delay Settings
+Gui, Main: Add, Text, x20 y312 vLblHK, HK:
+Gui, Main: Add, Hotkey, x45 y309 w40 vHK_Toggle, %SavedHK%
+
+Gui, Main: Add, Text, x95 y312 vLblNormDelay, Delay (ms):
+Gui, Main: Add, Edit, x165 y309 w35 Number vEdit_NoteDelay, %NoteDelay%
+
+Gui, Main: Add, Button, x215 y307 w100 h25 gManualSaveSettings vBtnSave, Save Settings
+
+; PERMANENT BOTTOM / COMPACT CONTROLS
+Gui, Main: Font, Bold
+Gui, Main: Add, Text, x20 y365 w400 vStatusTxt, Status: Stopped
+Gui, Main: Font
+
+Gui, Main: Add, Button, x440 y361 w100 h24 gToggleCompact vBtnCompact, Hide
+
+UpdateText("Left")
+UpdateText("Down")
+UpdateText("Up")
+UpdateText("Right")
+UpdateText("TrailGlobal")
+ApplyTrailMode()
+
+if (SavedHK != "") {
+    BoundHotkey := SavedHK
+    Hotkey, %BoundHotkey%, ToggleAuto, On
+}
+
+; Start in compact (hidden) mode by default
+IsCompact := true
+Loop, Parse, ControlsToToggle, `,
+    GuiControl, Main: Hide, %A_LoopField%
+
+GuiControl, Main: Move, StatusTxt, x20 y15
+GuiControl, Main: Move, BtnCompact, x440 y11
+GuiControl, Main:, BtnCompact, Show
+
+Gui, Main: Show, w560 h50, FNF Auto Player
+return
+
+; ==============================================================================
+; COMPACT / HIDE VIEW TOGGLE
+; ==============================================================================
+ToggleCompact:
+    IsCompact := !IsCompact
+    
+    WinGetPos, winX, winY, winW, winH, FNF Auto Player
+        
+    if (IsCompact) {
+        Loop, Parse, ControlsToToggle, `,
+            GuiControl, Main: Hide, %A_LoopField%
+            
+        Gui, DotL: Hide
+        Gui, DotD: Hide
+        Gui, DotU: Hide
+        Gui, DotR: Hide
+        DotStateL := DotStateD := DotStateU := DotStateR := false
+        GuiControl, Main:, BtnPosL, Show Pos Box
+        GuiControl, Main:, BtnPosD, Show Pos Box
+        GuiControl, Main:, BtnPosU, Show Pos Box
+        GuiControl, Main:, BtnPosR, Show Pos Box
+            
+        GuiControl, Main: Move, StatusTxt, x20 y15
+        GuiControl, Main: Move, BtnCompact, x440 y11
+        GuiControl, Main:, BtnCompact, Show
+        
+        newY := winY + 350
+        Gui, Main: Show, x%winX% y%newY% w560 h50
+    } else {
+        Loop, Parse, ControlsToToggle, `,
+            GuiControl, Main: Show, %A_LoopField%
+            
+        GuiControl, Main: Move, StatusTxt, x20 y365
+        GuiControl, Main: Move, BtnCompact, x440 y361
+        GuiControl, Main:, BtnCompact, Hide
+        
+        newY := winY - 350
+        if (newY < 0)
+            newY := 0
+        Gui, Main: Show, x%winX% y%newY% w560 h400
+    }
+return
+
+; ==============================================================================
+; TRAIL MODE TOGGLE
+; ==============================================================================
+UpdateTrailMode:
+    Gui, Main: Submit, NoHide
+    TrailMode := RadTrailGlobal ? 2 : 1
+    ApplyTrailMode()
+return
+
+ApplyTrailMode() {
+    if (TrailMode = 2) {
+        GuiControl, Main:, RadTrailIndiv, 0
+        GuiControl, Main:, RadTrailGlobal, 1
+        GuiControl, Main: Disable, BtnTrailL
+        GuiControl, Main: Disable, BtnTrailD
+        GuiControl, Main: Disable, BtnTrailU
+        GuiControl, Main: Disable, BtnTrailR
+        GuiControl, Main: Enable, BtnColTrailGlobal
+    } else {
+        GuiControl, Main:, RadTrailIndiv, 1
+        GuiControl, Main:, RadTrailGlobal, 0
+        GuiControl, Main: Enable, BtnTrailL
+        GuiControl, Main: Enable, BtnTrailD
+        GuiControl, Main: Enable, BtnTrailU
+        GuiControl, Main: Enable, BtnTrailR
+        GuiControl, Main: Disable, BtnColTrailGlobal
+    }
+}
+
+; ==============================================================================
+; POSITION BOX TOGGLES
+; ==============================================================================
+TogglePosL: 
+    ToggleBox("DotL", X_Left, Y_Left, DotStateL, "BtnPosL", A_ScreenWidth // 2 - 60)
+return
+TogglePosD: 
+    ToggleBox("DotD", X_Down, Y_Down, DotStateD, "BtnPosD", A_ScreenWidth // 2 - 20)
+return
+TogglePosU: 
+    ToggleBox("DotU", X_Up, Y_Up, DotStateU, "BtnPosU", A_ScreenWidth // 2 + 20)
+return
+TogglePosR: 
+    ToggleBox("DotR", X_Right, Y_Right, DotStateR, "BtnPosR", A_ScreenWidth // 2 + 60)
+return
+
+ToggleBox(GuiName, TargetX, TargetY, ByRef StateVar, BtnVar, FallbackX) {
+    global
+    StateVar := !StateVar
+    if (StateVar) {
+        curX := (TargetX > 10) ? TargetX : FallbackX
+        curY := (TargetY > 10) ? TargetY : (A_ScreenHeight // 2)
+        xDot := curX - 5
+        yDot := curY - 5
+        Gui, %GuiName%: Show, x%xDot% y%yDot% w10 h10 NoActivate
+        GuiControl, Main:, %BtnVar%, Hide Pos Box
+        UpdatePosFromDots()
+    } else {
+        Gui, %GuiName%: Hide
+        GuiControl, Main:, %BtnVar%, Show Pos Box
+    }
+}
+
+WM_LBUTTONDOWN() {
+    global Hwnd_DotL, Hwnd_DotD, Hwnd_DotU, Hwnd_DotR
+    MouseGetPos,,, targetHwnd
+    if (targetHwnd = Hwnd_DotL || targetHwnd = Hwnd_DotD || targetHwnd = Hwnd_DotU || targetHwnd = Hwnd_DotR) {
+        PostMessage, 0xA1, 2,,, ahk_id %targetHwnd%
+    }
+}
+
+WM_LBUTTONUP() {
+    UpdatePosFromDots()
+}
+
+UpdatePosFromDots() {
+    global
+    GetDotPos(Hwnd_DotL, X_Left, Y_Left)
+    GetDotPos(Hwnd_DotD, X_Down, Y_Down)
+    GetDotPos(Hwnd_DotU, X_Up, Y_Up)
+    GetDotPos(Hwnd_DotR, X_Right, Y_Right)
+
+    UpdateText("Left")
+    UpdateText("Down")
+    UpdateText("Up")
+    UpdateText("Right")
+}
+
+GetDotPos(Hwnd, ByRef OutX, ByRef OutY) {
+    WinGetPos, dX, dY,,, ahk_id %Hwnd%
+    if (dX != "" && dX > -50)
+        OutX := dX + 5, OutY := dY + 5
+}
+
+; ==============================================================================
+; COLOR CONVERSION & PICKING
+; ==============================================================================
+ConvertHexToBGR(hexStr) {
+    cleanHex := Trim(RegExReplace(hexStr, "i)^0x|\s+"))
+    if (cleanHex = "" || cleanHex = "None" || StrLen(cleanHex) < 6)
+        return -1
+        
+    rgbVal := "0x" . cleanHex
+    r := (rgbVal >> 16) & 0xFF
+    g := (rgbVal >> 8) & 0xFF
+    b := rgbVal & 0xFF
+    return (b << 16) | (g << 8) | r
+}
+
+SetColorLeft:
+    PickColor("Left")
+return
+SetColorDown:
+    PickColor("Down")
+return
+SetColorUp:
+    PickColor("Up")
+return
+SetColorRight:
+    PickColor("Right")
+return
+
+SetTrailLeft:
+    PickColor("TrailLeft")
+return
+SetTrailDown:
+    PickColor("TrailDown")
+return
+SetTrailUp:
+    PickColor("TrailUp")
+return
+SetTrailRight:
+    PickColor("TrailRight")
+return
+SetColorTrailGlobal:
+    PickColor("TrailGlobal")
+return
+
+PickColor(Direction) {
+    ToolTip, Hover over EXACT COLOR for %Direction% and press Space...
+    KeyWait, Space, D
+    MouseGetPos, mx, my
+    PixelGetColor, col, %mx%, %my%, RGB
+    ToolTip
+    
+    if (Direction = "Left") {
+        Hex_Left := col
+        TargetBGR_Left := ConvertHexToBGR(col)
+        UpdateText("Left")
+    } else if (Direction = "Down") {
+        Hex_Down := col
+        TargetBGR_Down := ConvertHexToBGR(col)
+        UpdateText("Down")
+    } else if (Direction = "Up") {
+        Hex_Up := col
+        TargetBGR_Up := ConvertHexToBGR(col)
+        UpdateText("Up")
+    } else if (Direction = "Right") {
+        Hex_Right := col
+        TargetBGR_Right := ConvertHexToBGR(col)
+        UpdateText("Right")
+    } else if (Direction = "TrailLeft") {
+        Hex_Trail_Left := col
+        TargetBGR_Trail_Left := ConvertHexToBGR(col)
+        UpdateText("Left")
+    } else if (Direction = "TrailDown") {
+        Hex_Trail_Down := col
+        TargetBGR_Trail_Down := ConvertHexToBGR(col)
+        UpdateText("Down")
+    } else if (Direction = "TrailUp") {
+        Hex_Trail_Up := col
+        TargetBGR_Trail_Up := ConvertHexToBGR(col)
+        UpdateText("Up")
+    } else if (Direction = "TrailRight") {
+        Hex_Trail_Right := col
+        TargetBGR_Trail_Right := ConvertHexToBGR(col)
+        UpdateText("Right")
+    } else if (Direction = "TrailGlobal") {
+        bgr := ConvertHexToBGR(col)
+        Hex_Trail_Global := col, TargetBGR_Trail_Global := bgr
+        Hex_Trail_Left   := col, TargetBGR_Trail_Left   := bgr
+        Hex_Trail_Down   := col, TargetBGR_Trail_Down   := bgr
+        Hex_Trail_Up     := col, TargetBGR_Trail_Up     := bgr
+        Hex_Trail_Right  := col, TargetBGR_Trail_Right  := bgr
+        UpdateText("Left")
+        UpdateText("Down")
+        UpdateText("Up")
+        UpdateText("Right")
+        UpdateText("TrailGlobal")
+    }
+        
+    KeyWait, Space
+}
+
+SetSwatchColor(ControlName, hexStr, bgrVal) {
+    cleanHex := Trim(RegExReplace(hexStr, "i)^0x|\s+"))
+    if (cleanHex = "" || cleanHex = "None" || StrLen(cleanHex) < 6 || bgrVal == -1) {
+        GuiControl, Main: +BackgroundDefault +cDefault, %ControlName%
+        GuiControl, Main:, %ControlName%, 0
+    } else {
+        GuiControl, Main: +Background%cleanHex% +c%cleanHex%, %ControlName%
+        GuiControl, Main:, %ControlName%, 100
+    }
+}
+
+UpdateText(Direction) {
+    if (Direction = "Left") {
+        GuiControl, Main:, TxtLeft, Pos: (%X_Left%,%Y_Left%)
+        SetSwatchColor("SwatchCircleL", Hex_Left, TargetBGR_Left)
+        SetSwatchColor("SwatchTrailL", Hex_Trail_Left, TargetBGR_Trail_Left)
+    } else if (Direction = "Down") {
+        GuiControl, Main:, TxtDown, Pos: (%X_Down%,%Y_Down%)
+        SetSwatchColor("SwatchCircleD", Hex_Down, TargetBGR_Down)
+        SetSwatchColor("SwatchTrailD", Hex_Trail_Down, TargetBGR_Trail_Down)
+    } else if (Direction = "Up") {
+        GuiControl, Main:, TxtUp, Pos: (%X_Up%,%Y_Up%)
+        SetSwatchColor("SwatchCircleU", Hex_Up, TargetBGR_Up)
+        SetSwatchColor("SwatchTrailU", Hex_Trail_Up, TargetBGR_Trail_Up)
+    } else if (Direction = "Right") {
+        GuiControl, Main:, TxtRight, Pos: (%X_Right%,%Y_Right%)
+        SetSwatchColor("SwatchCircleR", Hex_Right, TargetBGR_Right)
+        SetSwatchColor("SwatchTrailR", Hex_Trail_Right, TargetBGR_Trail_Right)
+    } else if (Direction = "TrailGlobal") {
+        SetSwatchColor("SwatchTrailGlobal", Hex_Trail_Global, TargetBGR_Trail_Global)
+    }
+}
+
+; ==============================================================================
+; MANUAL SAVE ONLY
+; ==============================================================================
+ManualSaveSettings:
+    Gui, Main: Submit, NoHide
+    
+    if (HK_KeyLeft != "") {
+        Key_Left := HK_KeyLeft
+        IniWrite, %Key_Left%, %IniFile%, Binds, Key_Left
+    }
+    if (HK_KeyDown != "") {
+        Key_Down := HK_KeyDown
+        IniWrite, %Key_Down%, %IniFile%, Binds, Key_Down
+    }
+    if (HK_KeyUp != "") {
+        Key_Up := HK_KeyUp
+        IniWrite, %Key_Up%, %IniFile%, Binds, Key_Up
+    }
+    if (HK_KeyRight != "") {
+        Key_Right := HK_KeyRight
+        IniWrite, %Key_Right%, %IniFile%, Binds, Key_Right
+    }
+    
+    if (Edit_NoteDelay != "" && Edit_NoteDelay >= 0) {
+        NoteDelay := Edit_NoteDelay
+        IniWrite, %NoteDelay%, %IniFile%, Settings, NoteDelay
+    }
+
+    if (HK_Toggle != "" && HK_Toggle != BoundHotkey) {
+        if (BoundHotkey != "")
+            Hotkey, %BoundHotkey%, ToggleAuto, Off
+        BoundHotkey := HK_Toggle
+        Hotkey, %BoundHotkey%, ToggleAuto, On
+        IniWrite, %BoundHotkey%, %IniFile%, Settings, ToggleHotkey
+    }
+
+    TrailMode := RadTrailGlobal ? 2 : 1
+    IniWrite, %TrailMode%, %IniFile%, Settings, TrailMode
+
+    ; Save Positions
+    IniWrite, %X_Left%, %IniFile%, Positions, X_Left
+    IniWrite, %Y_Left%, %IniFile%, Positions, Y_Left
+    IniWrite, %X_Down%, %IniFile%, Positions, X_Down
+    IniWrite, %Y_Down%, %IniFile%, Positions, Y_Down
+    IniWrite, %X_Up%, %IniFile%, Positions, X_Up
+    IniWrite, %Y_Up%, %IniFile%, Positions, Y_Up
+    IniWrite, %X_Right%, %IniFile%, Positions, X_Right
+    IniWrite, %Y_Right%, %IniFile%, Positions, Y_Right
+
+    ; Save Colors
+    IniWrite, %Hex_Left%, %IniFile%, Colors, TargetC_Left
+    IniWrite, %Hex_Down%, %IniFile%, Colors, TargetC_Down
+    IniWrite, %Hex_Up%, %IniFile%, Colors, TargetC_Up
+    IniWrite, %Hex_Right%, %IniFile%, Colors, TargetC_Right
+    IniWrite, %Hex_Trail_Global%, %IniFile%, Colors, TargetC_Trail
+    IniWrite, %Hex_Trail_Left%, %IniFile%, Colors, TargetC_Trail_Left
+    IniWrite, %Hex_Trail_Down%, %IniFile%, Colors, TargetC_Trail_Down
+    IniWrite, %Hex_Trail_Up%, %IniFile%, Colors, TargetC_Trail_Up
+    IniWrite, %Hex_Trail_Right%, %IniFile%, Colors, TargetC_Trail_Right
+
+    GuiControl, Main:, StatusTxt, Settings Saved!
+return
+
+ToggleAuto:
+    AutoActive := !AutoActive
+    if (AutoActive) {
+        Gui, Main: Submit, NoHide
+
+        Gui, DotL: Hide
+        Gui, DotD: Hide
+        Gui, DotU: Hide
+        Gui, DotR: Hide
+        DotStateL := DotStateD := DotStateU := DotStateR := false
+        GuiControl, Main:, BtnPosL, Show Pos Box
+        GuiControl, Main:, BtnPosD, Show Pos Box
+        GuiControl, Main:, BtnPosU, Show Pos Box
+        GuiControl, Main:, BtnPosR, Show Pos Box
+
+        LastNote_Left := LastNote_Down := LastNote_Up := LastNote_Right := 0
+        State_Left := State_Down := State_Up := State_Right := false
+
+        GuiControl, Main:, StatusTxt, Status: RUNNING
+        SetTimer, FastLoopTimer, -1
+    } else {
+        SendInput, {%Key_Left% up}{%Key_Down% up}{%Key_Up% up}{%Key_Right% up}
+        State_Left := State_Down := State_Up := State_Right := false
+        GuiControl, Main:, StatusTxt, Status: Stopped
+    }
+return
+
+; ==============================================================================
+; SCANNER LOOP: ORIGINAL PULSE ENGINE
+; ==============================================================================
+FastLoopTimer:
+    hdcScreen := DllCall("GetDC", "UPtr", 0, "UPtr")
+    
+    while (AutoActive) {
+        now := A_TickCount
+
+        ; LEFT LANE
+        if (TargetBGR_Left >= 0 && X_Left > 0 && Y_Left > 0) {
+            pixColor := DllCall("gdi32\GetPixel", "UPtr", hdcScreen, "Int", X_Left, "Int", Y_Left, "UInt") & 0xFFFFFF
+            
+            if (TargetBGR_Trail_Left >= 0 && pixColor == TargetBGR_Trail_Left) {
+                if (!State_Left) {
+                    State_Left := true
+                    SendInput, {%Key_Left% down}
+                }
+            } else if (pixColor == TargetBGR_Left) {
+                if (now - LastNote_Left >= NoteDelay) {
+                    SendInput, {%Key_Left% up}{%Key_Left% down}
+                    State_Left := true
+                    LastNote_Left := now
+                }
+            } else if (State_Left) {
+                State_Left := false
+                SendInput, {%Key_Left% up}
+            }
+        }
+
+        ; DOWN LANE
+        if (TargetBGR_Down >= 0 && X_Down > 0 && Y_Down > 0) {
+            pixColor := DllCall("gdi32\GetPixel", "UPtr", hdcScreen, "Int", X_Down, "Int", Y_Down, "UInt") & 0xFFFFFF
+            
+            if (TargetBGR_Trail_Down >= 0 && pixColor == TargetBGR_Trail_Down) {
+                if (!State_Down) {
+                    State_Down := true
+                    SendInput, {%Key_Down% down}
+                }
+            } else if (pixColor == TargetBGR_Down) {
+                if (now - LastNote_Down >= NoteDelay) {
+                    SendInput, {%Key_Down% up}{%Key_Down% down}
+                    State_Down := true
+                    LastNote_Down := now
+                }
+            } else if (State_Down) {
+                State_Down := false
+                SendInput, {%Key_Down% up}
+            }
+        }
+
+        ; UP LANE
+        if (TargetBGR_Up >= 0 && X_Up > 0 && Y_Up > 0) {
+            pixColor := DllCall("gdi32\GetPixel", "UPtr", hdcScreen, "Int", X_Up, "Int", Y_Up, "UInt") & 0xFFFFFF
+            
+            if (TargetBGR_Trail_Up >= 0 && pixColor == TargetBGR_Trail_Up) {
+                if (!State_Up) {
+                    State_Up := true
+                    SendInput, {%Key_Up% down}
+                }
+            } else if (pixColor == TargetBGR_Up) {
+                if (now - LastNote_Up >= NoteDelay) {
+                    SendInput, {%Key_Up% up}{%Key_Up% down}
+                    State_Up := true
+                    LastNote_Up := now
+                }
+            } else if (State_Up) {
+                State_Up := false
+                SendInput, {%Key_Up% up}
+            }
+        }
+
+        ; RIGHT LANE
+        if (TargetBGR_Right >= 0 && X_Right > 0 && Y_Right > 0) {
+            pixColor := DllCall("gdi32\GetPixel", "UPtr", hdcScreen, "Int", X_Right, "Int", Y_Right, "UInt") & 0xFFFFFF
+            
+            if (TargetBGR_Trail_Right >= 0 && pixColor == TargetBGR_Trail_Right) {
+                if (!State_Right) {
+                    State_Right := true
+                    SendInput, {%Key_Right% down}
+                }
+            } else if (pixColor == TargetBGR_Right) {
+                if (now - LastNote_Right >= NoteDelay) {
+                    SendInput, {%Key_Right% up}{%Key_Right% down}
+                    State_Right := true
+                    LastNote_Right := now
+                }
+            } else if (State_Right) {
+                State_Right := false
+                SendInput, {%Key_Right% up}
+            }
+        }
+    }
+
+    DllCall("ReleaseDC", "UPtr", 0, "UPtr", hdcScreen)
+return
+
+; ==============================================================================
+; CLEAN CLOSE
+; ==============================================================================
+MainGuiClose:
+    SendInput, {%Key_Left% up}{%Key_Down% up}{%Key_Up% up}{%Key_Right% up}
+    DllCall("winmm\timeEndPeriod", UInt, 1)
+ExitApp
