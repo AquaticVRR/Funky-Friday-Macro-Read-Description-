@@ -1,4 +1,4 @@
-# Funky-Friday-Macro-Read-Description-
+# Funky-Friday-Macro
 Macro for Funky Friday
 
 
